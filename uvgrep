@@ -5,14 +5,18 @@
 # uvgrep: grep txt, PDF and LibreOffice files
 # Licensed under the GPL, version 3 (see LICENSE)
 
-if [ -n "$LANG" ] && [ ${LANG:0:2} == "de" ]; then
+# shellcheck disable=SC2059
+
+if [ -n "$LANG" ] && [ "${LANG:0:2}" == "de" ]; then
   MSG_NOTFOUND="$0: %s: Datei nicht gefunden\n"
   MSG_BADFILETYPE="$0: %s: Kann keine Dateien mit Endung '.%s' verarbeiten\n"
   MSG_BADOPTION="$0: Ungueltige Option '%s'\n"
+  MSG_PUSHDPOPDERROR="$0: error moving around '%s'\n"
 else
   MSG_NOTFOUND="$0: %s: File not found\n"
   MSG_BADFILETYPE="$0: %s: Cannot handle '.%s' filetype\n"
   MSG_BADOPTION="$0: Invalid option '%s'\n"
+  MSG_PUSHDPOPDERROR="$0: error moving around '%s'\n"
 fi
 
 unset OPT_IGNORE
@@ -22,31 +26,34 @@ OPTERR=0
 IFS=""
 OPTIONS=""
 ODTOPTIONS=""
-XMLLINT_INDENT=""
+
 while getopts ":inx" option; do
   case $option in
     "?")
-      printf "$MSG_BADOPTION" "-$OPTARG"
-      exit 1;;
+      # shellcheck disable=SC2059
+      printf "${MSG_BADOPTION}" "-$OPTARG"
+      exit 1
+      ;;
     "i")
       OPTIONS+=i
       ODTOPTIONS+=i
-      OPT_IGNORE=1;;
+      ;;
     "n")
       OPTIONS+=n
-      OPT_NUMBER=1;;
+      ;;
     "x")
-      OPT_REMOVE_XML=1;;
+      OPT_REMOVE_XML=1
+      ;;
   esac
 done
-if [ "$OPTIONS" != "" ]; then OPTIONS="-$OPTIONS"; fi
-if [ "$ODTOPTIONS" != "" ]; then ODTOPTIONS="-$ODTOPTIONS"; fi
+if [ "${OPTIONS}" != "" ]; then OPTIONS="-${OPTIONS}"; fi
+if [ "${ODTOPTIONS}" != "" ]; then ODTOPTIONS="-${ODTOPTIONS}"; fi
 shift $((OPTIND-1))
 
 # remove_xml: deletes opening and closing XML tags around text
 # if OPT_REMOVE_XML is set. Otherwise does nothing (cat)
 remove_xml() {
-  if [ -z "$OPT_REMOVE_XML" ]; then
+  if [ -z "${OPT_REMOVE_XML}" ]; then
     cat
   else
     sed -e 's:<[^>]*>::g' -e 's/^ *//'	
@@ -56,56 +63,64 @@ remove_xml() {
 PATTERN=$1
 shift
 
+# shellcheck disable=SC2068
 for file in $@; do
   if [ ! -f "$file" ]; then
-    printf "$MSG_NOTFOUND" "$file" >&2
+    printf "${MSG_NOTFOUND}" "$file" >&2
     continue
   fi
   
   ext="${file##*.}"
-  filetype=$(echo $ext | tr 'A-Z' 'a-z')
-  case $filetype in
+  filetype=$(echo "${ext}" | tr '[:upper:]' '[:lower:]')
+  case "${filetype}" in
     txt | sh | conf | pl | py | md)
-      grep -H --color $OPTIONS $PATTERN "$file" ;;
+      grep -H --color ${OPTIONS} ${PATTERN} "${file}"
+      ;;
       
     pdf)
-      pdfgrep -H $OPTIONS $PATTERN "$file" ;;
+      pdfgrep -H ${OPTIONS} ${PATTERN} "${file}"
+      ;;
       
     odt | ods | odp)
-      unzip -caq "$file" content.xml | xmllint --format - | sed -e 's/ *//' \
-        | grep $ODTOPTIONS -h --color=always $PATTERN \
-        | sed -e "s|^|$file:|" | remove_xml ;;
+      unzip -caq "${file}" content.xml | xmllint --format - | sed -e 's/ *//' \
+        | grep ${ODTOPTIONS} -h --color=always "${PATTERN}" \
+        | sed -e "s|^|${file}:|" | remove_xml
+      ;;
 
     docx)
-      unzip -caq "$file" word/document.xml | xmllint --format - | sed -e 's/ *//' \
-        | grep $ODTOPTIONS -h --color=always $PATTERN \
-        | sed -e "s|^|$file:|" | remove_xml ;;
+      unzip -caq "${file}" word/document.xml | xmllint --format - | sed -e 's/ *//' \
+        | grep ${ODTOPTIONS} -h --color=always "${PATTERN}" \
+        | sed -e "s|^|${file}:|" | remove_xml
+      ;;
 
     xlsx)
-      dir=$(mktemp); rm $dir; mkdir $dir
-      unzip -ajq -d $dir "$file" xl/worksheets/sheet*.xml xl/sharedStrings.xml
-      pushd $dir > /dev/null
+      dir=$(mktemp); rm ${dir}; mkdir ${dir}
+      unzip -ajq -d "${dir}" "${file}" xl/worksheets/sheet*.xml xl/sharedStrings.xml
+      pushd "${dir}" > /dev/null || { printf "${MSG_PUSHDPOPDERROR}" "${dir}"; exit 2; }
       for subfile in *.xml; do
-        xmllint --recover --format "$subfile" | sed -e 's/ *//' \
-        | grep $ODTOPTIONS -h --color=always $PATTERN \
-        | sed -e "s|^|$file[/$subfile]:|" | remove_xml
+        xmllint --recover --format "${subfile}" | sed -e 's/ *//' \
+        | grep ${ODTOPTIONS} -h --color=always "${PATTERN}" \
+        | sed -e "s|^|${file}[/${subfile}]:|" | remove_xml
       done
-      popd > /dev/null
-      rm -rf $dir ;;
+      popd > /dev/null || { printf "${MSG_PUSHDPOPDERROR}" "${dir}"; exit 2; }
+      rm -rf "${dir}"
+      ;;
 
     pptx)
-      dir=$(mktemp); rm $dir; mkdir $dir
-      unzip -ajq -d $dir "$file" ppt/slides/slide*.xml
-      pushd $dir > /dev/null
+      dir=$(mktemp); rm "${dir}"; mkdir "${dir}"
+      unzip -ajq -d "${dir}" "${file}" ppt/slides/slide*.xml
+      pushd "${dir}" > /dev/null || { printf "${MSG_PUSHDPOPDERROR}" "${dir}"; exit 2; }
       for subfile in *.xml; do
-        xmllint --recover --format "$subfile" | sed -e 's/ *//' \
-        | grep $ODTOPTIONS -h --color=always $PATTERN \
-        | sed -e "s|^|$file[/$subfile]:|" | remove_xml
+        xmllint --recover --format "${subfile}" | sed -e 's/ *//' \
+        | grep ${ODTOPTIONS} -h --color=always "${PATTERN}" \
+        | sed -e "s|^|${file}[/${subfile}]:|" | remove_xml
       done
-      popd > /dev/null
-      rm -rf $dir ;;
+      popd > /dev/null || { printf "${MSG_PUSHDPOPDERROR}" "${dir}"; exit 2; }
+      rm -rf "${dir}"
+      ;;
 
     *)
-      printf "$MSG_BADFILETYPE" "$file" "$filetype" >&2 ;;
+      printf "${MSG_BADFILETYPE}" "${file}" "${filetype}" >&2
+      ;;
   esac
 done
